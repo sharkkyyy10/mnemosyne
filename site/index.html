@@ -17,10 +17,133 @@
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   </head>
   <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="top">
+      <a class="brand" href="#main" aria-label="Mnemosyne home"><img src="/favicon.svg" alt="" width="28" height="28" /> Mnemosyne</a>
+      <nav aria-label="Sections">
+        <a href="#playground">Playground</a>
+        <a href="#guarantee">Guarantee</a>
+        <a href="#how">How it works</a>
+        <a href="#limits">Limits</a>
+        <a href="#install">Install</a>
+        <a href="https://github.com/sharkkyyy10/mnemosyne">GitHub</a>
+      </nav>
+    </header>
     <main id="main">
-      <h1>The cache that knows France isn't Spain.</h1>
-      <p>Mnemosyne is a self-hosted proxy for chat-completion APIs. It answers repeated questions from memory only when the meaning and the facts match.</p>
+      <section class="hero">
+        <p class="eyebrow">Self-hosted semantic cache and firewall for chat-completion APIs</p>
+        <h1>The cache that knows France isn't Spain.</h1>
+        <p class="lede">Mnemosyne answers a repeated question from memory only when it means the same thing <em>and</em> carries the same facts. Countries, amounts, dates, negations and identifiers must match exactly; the wording only has to be close enough, by a threshold calibrated so that wrong answers stay under a bound you choose.</p>
+        <ul class="stats" aria-label="Measured results">
+          <li><span class="stat" data-bench="hit">…</span><span>of live queries answered from memory at α = 0.01</span></li>
+          <li><span class="stat" data-bench="fh">…</span><span>false hits in that run</span></li>
+          <li><span class="stat" data-bench="noslots">…</span><span>false hits for the same cache without slot-aware keys</span></li>
+        </ul>
+        <p class="muted small">Numbers from <a href="/demo/bench.json">bench.json</a>, a deterministic synthetic benchmark (see the limits below).</p>
+      </section>
+
+      <section id="playground" aria-labelledby="pg-h">
+        <h2 id="pg-h">Live playground</h2>
+        <p>The real engine, compiled to WebAssembly, with 300 cached prompts. Nothing you type leaves this page.</p>
+        <div class="pg" id="pg">
+          <div class="pg-controls">
+            <label for="pg-input">Ask something</label>
+            <input id="pg-input" type="text" autocomplete="off" spellcheck="false" value="What is the refund policy for Spain?" />
+            <label for="pg-temp">Temperature</label>
+            <select id="pg-temp">
+              <option value="0">0</option>
+              <option value="0.3">0.3</option>
+              <option value="1">1.0</option>
+            </select>
+          </div>
+          <fieldset class="examples"><legend class="small muted">Examples</legend>
+            <button type="button" data-example="What is the refund policy for France?">France</button>
+            <button type="button" data-example="What is the refund policy for Spain?">Spain</button>
+            <button type="button" data-example="What's the refund policy for France?">paraphrase</button>
+            <button type="button" data-example="Can I cancel my subscription with a fee?">negation</button>
+            <button type="button" data-example="Is SKU-1235 in stock?">identifier</button>
+            <button type="button" data-example="Email jane@example.org the warranty period for a laptop in Italy">personal data</button>
+          </fieldset>
+          <p id="pg-status" class="muted small" aria-live="polite">Loading the engine…</p>
+          <div id="pg-out" class="pg-out" aria-live="polite"></div>
+        </div>
+      </section>
+
+      <section id="constellation" aria-labelledby="cn-h">
+        <h2 id="cn-h">The constellation</h2>
+        <p>2,000 prompt templates projected to two dimensions. Each colour is a calibration region with its own threshold.</p>
+        <div class="cn">
+          <canvas aria-label="Scatter plot of prompt templates coloured by calibration region" role="img"></canvas>
+          <p id="cn-tip" class="cn-tip" aria-live="polite">Point at a star to light up its region.</p>
+        </div>
+        <p class="counter"><span id="cn-counter" data-target="0">0%</span> of live benchmark queries served from memory, with the threshold calibrated from shadow labels.</p>
+      </section>
+
+      <section id="guarantee" aria-labelledby="g-h">
+        <h2 id="g-h">The guarantee</h2>
+        <p>Thresholds are Mondrian split-conformal quantiles of negative similarities, one per region of embedding space. If calibration labels and new lookups are exchangeable, a new negative pair (same slots, different answer) clears the threshold with probability at most α.</p>
+        <figure>
+          <div id="chart" class="chart-wrap"></div>
+          <figcaption>Gold: slot-aware keys with conformal thresholds. Violet: the same thresholds on raw prompts without slots. Bars: Wilson 95% intervals. Source: <a href="/demo/bench.json">bench.json</a>, held-out pairs from the synthetic corpus.</figcaption>
+        </figure>
+        <div id="deployment" class="table-wrap"></div>
+        <p class="muted small">Calibrating on random labelled pairs is not enough: the neighbour a real lookup finds is not a random pair. The proxy therefore calibrates on its own shadow labels, which sample real lookups on both sides of the threshold.</p>
+      </section>
+
+      <section id="how" aria-labelledby="h-h">
+        <h2 id="h-h">How it works</h2>
+        <ol class="steps">
+          <li><b>Mask.</b> E-mails, phones, IBANs, cards and social-security numbers are replaced by placeholders before anything leaves your network, and restored in the answer.</li>
+          <li><b>Split.</b> The prompt becomes a template (its meaning) and slots (its exact facts): "refund policy for {COUNTRY}" + <code>COUNTRY=FR</code>.</li>
+          <li><b>Embed.</b> The template is embedded inside your company: by the built-in hashing embedder or your own embedding service.</li>
+          <li><b>Search.</b> An exact index finds the nearest templates in your tenant's namespace only.</li>
+          <li><b>Decide.</b> A hit needs equal slots and a similarity above the threshold of the query's region.</li>
+          <li><b>Verify.</b> A sample of hits is re-asked in the background, so the false-hit rate is measured live and the thresholds keep improving.</li>
+        </ol>
+      </section>
+
+      <section id="prior-art" aria-labelledby="pa-h">
+        <h2 id="pa-h">Prior art and difference</h2>
+        <p>Semantic caching exists: <a href="https://github.com/zilliztech/GPTCache">GPTCache</a> and <a href="https://redis.io/docs/latest/develop/ai/redisvl/user_guide/how_to_guides/llmcache/">Redis semantic caching</a> match prompts by embedding similarity against a threshold you pick. Closest work:</p>
+        <ul class="refs">
+          <li><a href="https://arxiv.org/abs/2502.03771">vCache</a> (ICLR 2026): per-prompt learned thresholds with user-defined error-rate guarantees. The error-guarantee idea is theirs; our conformal variant is an implementation choice.</li>
+          <li><a href="https://arxiv.org/abs/2403.02694">MeanCache</a>: a federated similarity model for privacy.</li>
+          <li><a href="https://arxiv.org/abs/2508.08438">SafeKV</a>: selective cross-tenant KV-cache sharing.</li>
+          <li>Timing side channels on shared caches: <a href="https://arxiv.org/abs/2409.20002">The Early Bird Catches the Leak</a> and <a href="https://arxiv.org/abs/2411.18191">InputSnatch</a>.</li>
+          <li><a href="https://arxiv.org/abs/2601.23088">Key collision attacks on semantic caching</a>, which recommends per-user isolation and calls the performance and security trade-off hard to avoid.</li>
+        </ul>
+        <p>Our difference: slot-aware keys, conformal bounds checked by shadow verification, the firewall features (redaction, injection flags, budgets, per-tenant encryption), and embeddings that never leave your company.</p>
+      </section>
+
+      <section id="limits" aria-labelledby="l-h">
+        <h2 id="l-h">Honest limits</h2>
+        <ul>
+          <li>The built-in hashing embedder is lexical: paraphrase recall is lower than with a neural embedder (<span data-bench="recall">…</span> of paraphrase pairs clear the α = 0.01 threshold in the benchmark). Plug in your own embedding service for more.</li>
+          <li>The guarantee assumes exchangeability between calibration labels and future lookups. Traffic that shifts needs fresh labels; the shadow sampler provides them, but only as fast as your shadow rate allows.</li>
+          <li>Small α needs many labels: a region needs about 1/α negative labels before it can certify any hit, so at α = 0.001 the benchmark never hits.</li>
+          <li>All numbers here come from a synthetic corpus. Measure on your own traffic with <code>/stats</code>, which reports the live false-hit estimate with a Wilson interval.</li>
+        </ul>
+      </section>
+
+      <section id="privacy" aria-labelledby="p-h">
+        <h2 id="p-h">Privacy</h2>
+        <p>This site makes no third-party requests and sets no cookies; the playground runs entirely in your browser. The proxy sends prompts only to the upstream API you configure, after masking personal data, and stores templates, slots, vectors and answers encrypted with a key per tenant.</p>
+      </section>
+
+      <section id="install" aria-labelledby="i-h">
+        <h2 id="i-h">Install</h2>
+        <p>Download a binary for Linux, macOS or Windows from <a href="https://github.com/sharkkyyy10/mnemosyne/releases">GitHub Releases</a>, then:</p>
+        <pre><code>export MNEMOSYNE_MASTER_KEY=$(openssl rand -hex 32)
+export MNEMOSYNE_UPSTREAM_KEY=…   # your provider key
+mnemosyne serve --config mnemosyne.toml</code></pre>
+        <pre><code>curl http://127.0.0.1:8080/v1/chat/completions \
+  -H "Authorization: Bearer change-me-acme" -H "Content-Type: application/json" \
+  -d '{"model":"small-model","temperature":0,
+       "messages":[{"role":"user","content":"What is the refund policy for France?"}]}'</code></pre>
+        <p>The response carries <code>X-Mnemosyne: hit</code> or <code>miss</code>; see <a href="https://github.com/sharkkyyy10/mnemosyne/blob/main/examples/mnemosyne.toml">the example configuration</a>.</p>
+      </section>
     </main>
+    <footer class="foot"><p>MIT licensed · <a href="https://github.com/sharkkyyy10/mnemosyne">source</a></p></footer>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
