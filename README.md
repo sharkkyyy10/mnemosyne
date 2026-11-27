@@ -27,7 +27,7 @@ queries, then 10,000 independent live queries served:
 
 On held-out labelled pairs, the measured false-hit rate is 0.84% at α = 0.01 (Wilson 95%:
 0.68%–1.04%) and 3.21% at α = 0.05. Added latency per request (slot extraction, template, embedding
-and exact top-8 lookup) was 0.11 ms at the median and 0.17 ms at p99 on the benchmark machine
+and exact top-8 lookup) was 0.11 ms at the median and 0.15 ms at p99 on the benchmark machine
 ([`latency.json`](site/public/demo/latency.json), not reproducible bit for bit). The exact index
 answers top-8 over 100,000 × 512-dimensional vectors in 3.6 ms at the median on one laptop core,
 against 13.1 ms for a brute-force scan ([`bench/index_bench.txt`](bench/index_bench.txt), from
