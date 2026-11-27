@@ -20,6 +20,10 @@ export interface Bench {
   baselines: { slots_fixed_0_90: Eval; no_slots_fixed_0_90: Eval; no_slots_conformal: Eval[] };
   deployment: { queries: number; label_queries: number; configs: StreamCfg[] };
   corpus: { intents: number; test_pairs: number };
+  sharing: {
+    tenants: number;
+    runs: { name: string; k: number | null; hit_rate: number; false_hits: number }[];
+  };
 }
 
 const W = 640;

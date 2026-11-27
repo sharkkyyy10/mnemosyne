@@ -245,6 +245,37 @@ pub fn query_stream(seed: u64, n: usize) -> Vec<Prompt> {
         .collect()
 }
 
+/// Like [`query_stream`], but the question pool comes from `pool_seed` and the draws from
+/// `draw_seed`: several tenants then share what is popular while asking in their own order.
+pub fn shared_pool_stream(pool_seed: u64, draw_seed: u64, n: usize) -> Vec<Prompt> {
+    let mut pool_rng = Rng::new(pool_seed);
+    let pool: Vec<Prompt> = (0..3_000).map(|_| Prompt::random(&mut pool_rng)).collect();
+    let mut rng = Rng::new(draw_seed);
+    let weights: Vec<f64> = (1..=pool.len())
+        .map(|r| 1.0 / (r as f64).powf(1.1))
+        .collect();
+    let total: f64 = weights.iter().sum();
+    let mut cdf = Vec::with_capacity(weights.len());
+    let mut acc = 0.0;
+    for w in &weights {
+        acc += w / total;
+        cdf.push(acc);
+    }
+    let frame_cdf = [0.40, 0.60, 0.72, 0.82, 0.91, 1.0];
+    (0..n)
+        .map(|_| {
+            let u = rng.next_f64();
+            let i = cdf.partition_point(|c| *c < u).min(pool.len() - 1);
+            let f = rng.next_f64();
+            let frame = frame_cdf
+                .iter()
+                .position(|c| f < *c)
+                .unwrap_or(FRAMES.len() - 1) as u8;
+            Prompt { frame, ..pool[i] }
+        })
+        .collect()
+}
+
 fn simulate(
     space: &mut Space,
     stream: &[Prompt],
@@ -418,8 +449,12 @@ pub fn run(sizes: Sizes) -> (Value, Value, Value, Value) {
     );
     let live = query_stream(0x5EEE, sizes.stream_queries);
     let mut deployment = Vec::new();
+    let mut deployed = fixed(FIXED_TAU);
     for &alpha in &ALPHAS {
         let cal = recalibrate(&warmup.labels, alpha, TAU_FLOOR, 1);
+        if alpha == 0.01 {
+            deployed = cal.clone();
+        }
         let r = simulate(&mut space, &live, cal.clone(), Mode::Slots, false);
         let mut v = stream_json(
             &format!("slots + conformal from shadow labels (alpha = {alpha})"),
@@ -442,6 +477,8 @@ pub fn run(sizes: Sizes) -> (Value, Value, Value, Value) {
         &r,
         live.len(),
     ));
+
+    let sharing = sharing_section(&space, &deployed, sizes.stream_queries / 5);
 
     let timed = simulate(
         &mut space,
@@ -483,6 +520,7 @@ pub fn run(sizes: Sizes) -> (Value, Value, Value, Value) {
             "no_slots_conformal": raw_conformal,
         },
         "stream": { "queries": n, "zipf_exponent": 1.1, "distinct_questions": 3000, "configs": configs },
+        "sharing": sharing,
         "deployment": {
             "what": "thresholds calibrated on shadow labels from one traffic stream, measured on an independent stream",
             "label_stream_seed": "0x1ABE1", "label_queries": label_stream.len(), "live_stream_seed": "0x5EEE", "queries": live.len(), "configs": deployment,
@@ -491,6 +529,99 @@ pub fn run(sizes: Sizes) -> (Value, Value, Value, Value) {
     let constellation = constellation(&space, &calibrations[1], sizes.constellation);
     let corpus = playground_corpus(&calibrations[1]);
     (bench, constellation, corpus, latency)
+}
+
+/// Multi-tenant simulation: private caches only, then crowd-proven sharing with k tenants.
+fn sharing_section(space: &Space, cal: &Calibration, per_tenant: usize) -> Value {
+    use mnemosyne_core::promotion::{MemoryBackend, PromotionKey, PromotionTable, Visibility};
+    let tenants = 12usize;
+    let streams: Vec<Vec<Prompt>> = (0..tenants)
+        .map(|t| shared_pool_stream(0x7E4A, 0x7E4A_0000 + t as u64, per_tenant))
+        .collect();
+    let mut runs = Vec::new();
+    for k in [None, Some(2usize), Some(3), Some(5)] {
+        let mut engine = Engine::new(space.templates.dim(), cal.clone(), 8);
+        let table = PromotionTable::new([0x5A; 32], k.unwrap_or(3));
+        let mut backend = MemoryBackend::default();
+        let mut answers: HashMap<u64, (u16, u8, u8)> = HashMap::new();
+        let (mut private_hits, mut shared_hits, mut false_hits, mut shared_entries) =
+            (0u64, 0u64, 0u64, 0u64);
+        let mut next_id = 1u64;
+        for i in 0..per_tenant {
+            for (t, stream) in streams.iter().enumerate() {
+                let q = stream[i];
+                let t_ns = 100 + t as u64;
+                let tpl = analyze(&q.text());
+                let slots = tpl.slots.key();
+                let v = space.template_vec(&q).to_vec();
+                let private = engine.lookup(&[t_ns], &slots, &v, 1).hit;
+                let shared = if private.is_none() && k.is_some() {
+                    engine.lookup(&[1], &slots, &v, 1).hit
+                } else {
+                    None
+                };
+                let served = private.or(shared);
+                if let Some((id, _)) = served {
+                    if private.is_some() {
+                        private_hits += 1;
+                    } else {
+                        shared_hits += 1;
+                    }
+                    if answers.get(&id) != Some(&q.answer_key()) {
+                        false_hits += 1;
+                    }
+                    continue;
+                }
+                let meta = |id: u64, ns: u64, shared: bool| EntryMeta {
+                    id,
+                    tenant: if shared { "*".into() } else { format!("t{t}") },
+                    namespace: ns,
+                    template: tpl.text.clone(),
+                    slots: slots.clone(),
+                    created: 0,
+                    expires: u64::MAX,
+                    shared,
+                };
+                engine.insert(meta(next_id, t_ns, false), &v);
+                answers.insert(next_id, q.answer_key());
+                next_id += 1;
+                if k.is_some() {
+                    let key = PromotionKey {
+                        template: &tpl.text,
+                        slots: &slots,
+                        model: "m",
+                        system_prompt_sha256: "",
+                    };
+                    let (vis, _) = table.observe(&mut backend, &format!("t{t}"), &key, false);
+                    if vis == Visibility::Shared
+                        && engine.find_exact(1, &tpl.text, &slots).is_none()
+                    {
+                        engine.insert(meta(next_id, 1, true), &v);
+                        answers.insert(next_id, q.answer_key());
+                        next_id += 1;
+                        shared_entries += 1;
+                    }
+                }
+            }
+        }
+        let n = (tenants * per_tenant) as f64;
+        runs.push(json!({
+            "name": match k { None => "private caches only".to_string(), Some(k) => format!("crowd-proven sharing, k = {k}") },
+            "k": k,
+            "hit_rate": r4((private_hits + shared_hits) as f64 / n),
+            "private_hit_rate": r4(private_hits as f64 / n),
+            "shared_hit_rate": r4(shared_hits as f64 / n),
+            "shared_entries": shared_entries,
+            "false_hits": false_hits,
+        }));
+    }
+    json!({
+        "what": "12 tenants drawing their own query streams from one shared question popularity, served round-robin",
+        "tenants": tenants,
+        "queries_per_tenant": per_tenant,
+        "calibration": "deployment calibration at alpha = 0.01",
+        "runs": runs,
+    })
 }
 
 /// Top-2 principal components by power iteration with deflation (deterministic).

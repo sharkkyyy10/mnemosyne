@@ -505,3 +505,45 @@ table.data td {
     height: 300px;
   }
 }
+.sh {
+  background: var(--ink-2);
+  border: 1px solid var(--ink-3);
+  border-radius: 16px;
+  padding: var(--s3);
+}
+.sh label {
+  display: block;
+  font-size: var(--t-1);
+  color: var(--muted);
+  margin-bottom: var(--s1);
+}
+.sh-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1);
+  margin: var(--s2) 0;
+}
+.sh-row button {
+  cursor: pointer;
+}
+.sh-row button[aria-pressed="true"] {
+  border-color: var(--violet-text);
+  background: var(--ink-3);
+}
+#sh-entry {
+  display: inline-block;
+  padding: 0 var(--s2);
+  border-radius: 999px;
+  border: 1px solid #3a4677;
+  color: var(--muted);
+  transition:
+    box-shadow 0.6s ease,
+    background 0.6s ease,
+    color 0.6s ease;
+}
+#sh-entry[data-visibility="shared"] {
+  color: var(--ink);
+  background: var(--gold);
+  border-color: var(--gold);
+  box-shadow: 0 0 24px rgba(232, 195, 106, 0.7);
+}

@@ -7,6 +7,7 @@ pub mod config;
 pub mod embedder;
 pub mod immune_hook;
 pub mod metrics;
+pub mod padding;
 pub mod request;
 pub mod server;
 pub mod shadow;

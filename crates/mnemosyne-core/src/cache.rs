@@ -121,6 +121,14 @@ impl Engine {
         true
     }
 
+    /// Id of an entry with exactly this namespace, template and slots.
+    pub fn find_exact(&self, namespace: u64, template: &str, slots: &SlotKey) -> Option<u64> {
+        self.entries
+            .values()
+            .find(|e| e.namespace == namespace && e.template == template && &e.slots == slots)
+            .map(|e| e.id)
+    }
+
     /// Remove an entry.
     pub fn remove(&mut self, id: u64) -> Option<EntryMeta> {
         self.index.remove(id);

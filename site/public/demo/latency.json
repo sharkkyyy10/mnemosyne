@@ -1,8 +1,8 @@
 {
-  "max_ms": 0.5841,
+  "max_ms": 0.5988,
   "note": "measured on the machine that ran the benchmark; not reproducible bit for bit",
-  "p50_ms": 0.1094,
-  "p99_ms": 0.1675,
+  "p50_ms": 0.1057,
+  "p99_ms": 0.1683,
   "queries": 10000,
   "what": "added latency per request: slot extraction, template, embedding and exact top-8 lookup"
 }

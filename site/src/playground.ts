@@ -24,9 +24,24 @@ interface Answer {
 interface PlaygroundCtor {
   new (corpus: string): { query(prompt: string, temperature: number): string; size(): number };
 }
-interface WasmModule {
+export interface WasmModule {
   default: (opts: { module_or_path: string }) => Promise<unknown>;
   Playground: PlaygroundCtor;
+  SharingSim: new (k: number) => { observe(tenant: string, prompt: string): string };
+}
+
+let loaded: Promise<WasmModule> | undefined;
+
+/** Load and initialise the WebAssembly module once. */
+export function loadWasm(): Promise<WasmModule> {
+  if (!loaded) {
+    const url = "/wasm/mnemosyne.js";
+    loaded = (import(/* @vite-ignore */ url) as Promise<WasmModule>).then(async (mod) => {
+      await mod.default({ module_or_path: "/wasm/mnemosyne_bg.wasm" });
+      return mod;
+    });
+  }
+  return loaded;
 }
 
 function render(out: HTMLElement, a: Answer): void {
@@ -72,9 +87,7 @@ export async function mountPlayground(root: HTMLElement): Promise<void> {
   const out = root.querySelector<HTMLElement>("#pg-out");
   const status = root.querySelector<HTMLElement>("#pg-status");
   if (!input || !temp || !out || !status) return;
-  const wasmUrl = "/wasm/mnemosyne.js";
-  const mod = (await import(/* @vite-ignore */ wasmUrl)) as WasmModule;
-  await mod.default({ module_or_path: "/wasm/mnemosyne_bg.wasm" });
+  const mod = await loadWasm();
   const corpus = await (await fetch("/demo/corpus.json")).text();
   const pg = new mod.Playground(corpus);
   status.textContent = `${pg.size()} prompts cached · running locally in your browser`;

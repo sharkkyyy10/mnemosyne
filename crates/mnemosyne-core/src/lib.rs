@@ -14,7 +14,9 @@ pub mod embed;
 pub mod index;
 pub mod injection;
 pub mod normalize;
+
 pub mod pii;
+pub mod promotion;
 pub mod rng;
 pub mod slots;
 pub mod template;

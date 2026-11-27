@@ -6,7 +6,8 @@ import { mountCharts } from "./charts";
 import { mountConstellation } from "./constellation";
 import { pct } from "./format";
 import { applyMotion } from "./motion";
-import { mountPlayground } from "./playground";
+import { loadWasm, mountPlayground } from "./playground";
+import { mountSharing } from "./sharing";
 
 const media = window.matchMedia("(prefers-reduced-motion: reduce)");
 applyMotion(document.documentElement, media);
@@ -22,6 +23,8 @@ async function start(): Promise<void> {
   const g = document.getElementById("guarantee");
   const jobs: Promise<unknown>[] = [];
   if (pg) jobs.push(mountPlayground(pg));
+  const sh = document.getElementById("sharing");
+  if (sh) jobs.push(loadWasm().then((m) => mountSharing(sh, m.SharingSim)));
   if (g) {
     jobs.push(
       mountCharts(g).then((b) => {
@@ -36,6 +39,14 @@ async function start(): Promise<void> {
         if (none) fill("noslots", String(none.false_hits));
         const g01 = b.guarantee.find((e) => e.alpha === 0.01);
         if (g01) fill("recall", pct(g01.paraphrase_recall, 0));
+        const runs = b.sharing.runs;
+        const priv = runs.find((r) => r.k === null);
+        const k3 = runs.find((r) => r.k === 3);
+        if (priv) fill("private-only", pct(priv.hit_rate));
+        if (k3) {
+          fill("shared-k3", pct(k3.hit_rate));
+          fill("shared-k3-fh", String(k3.false_hits));
+        }
         if (cn) return mountConstellation(cn, motion);
         return undefined;
       }),

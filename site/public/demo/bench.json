@@ -244,6 +244,50 @@
     }
   ],
   "schema": 1,
+  "sharing": {
+    "calibration": "deployment calibration at alpha = 0.01",
+    "queries_per_tenant": 2000,
+    "runs": [
+      {
+        "false_hits": 0,
+        "hit_rate": 0.5741,
+        "k": null,
+        "name": "private caches only",
+        "private_hit_rate": 0.5741,
+        "shared_entries": 0,
+        "shared_hit_rate": 0.0
+      },
+      {
+        "false_hits": 0,
+        "hit_rate": 0.7277,
+        "k": 2,
+        "name": "crowd-proven sharing, k = 2",
+        "private_hit_rate": 0.1366,
+        "shared_entries": 1808,
+        "shared_hit_rate": 0.591
+      },
+      {
+        "false_hits": 0,
+        "hit_rate": 0.6815,
+        "k": 3,
+        "name": "crowd-proven sharing, k = 3",
+        "private_hit_rate": 0.201,
+        "shared_entries": 999,
+        "shared_hit_rate": 0.4805
+      },
+      {
+        "false_hits": 0,
+        "hit_rate": 0.63,
+        "k": 5,
+        "name": "crowd-proven sharing, k = 5",
+        "private_hit_rate": 0.314,
+        "shared_entries": 461,
+        "shared_hit_rate": 0.316
+      }
+    ],
+    "tenants": 12,
+    "what": "12 tenants drawing their own query streams from one shared question popularity, served round-robin"
+  },
   "stream": {
     "configs": [
       {

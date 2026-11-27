@@ -21,6 +21,7 @@ use mnemosyne_core::embed::{Embedder, HashEmbedder};
 use mnemosyne_core::injection;
 use mnemosyne_core::injection::InjectionAction;
 use mnemosyne_core::pii::Masked;
+use mnemosyne_core::promotion::{PromotionKey, PromotionTable, Visibility};
 use mnemosyne_core::rng::Rng;
 use mnemosyne_core::template::{analyze, Scope, TemperatureBucket, Template};
 use mnemosyne_core::ttl::TtlRules;
@@ -32,6 +33,7 @@ use crate::budget::{budget_micro_eur, cost_micro_eur, month_key};
 use crate::config::{Config, EmbedderKind, Secrets};
 use crate::embedder::HttpEmbedder;
 use crate::metrics::{add, inc, Metrics};
+use crate::padding::{pad_until, Padding};
 use crate::request::{prepare, Prepared, Reject};
 use crate::store::{Crypto, Store};
 use crate::upstream::Upstream;
@@ -75,6 +77,11 @@ pub struct AppState {
     pub metrics: Metrics,
     /// TTL rules.
     pub ttl: TtlRules,
+    /// Crowd-proven sharing rule.
+    pub promotion: PromotionTable,
+    /// Miss-latency reservoirs for padding cross-tenant hits.
+    pub padding: Padding,
+    padding_rng: Mutex<Rng>,
     /// Seeded shadow sampler.
     pub shadow_rng: Mutex<Rng>,
     /// Labels since the last recalibration.
@@ -182,6 +189,9 @@ impl AppState {
             tenants_by_key,
             embed_cache: Mutex::new(LruCache::new(cap)),
             idf_pending: AtomicU64::new(0),
+            promotion: PromotionTable::new(crypto.derive("promotion"), config.sharing.k),
+            padding: Padding::default(),
+            padding_rng: Mutex::new(Rng::new(random_u64())),
             shadow_rng: Mutex::new(Rng::new(
                 config.cache.shadow_seed.unwrap_or_else(random_u64),
             )),
@@ -322,8 +332,14 @@ pub struct Keyed {
     pub vector: Vec<f32>,
     /// TTL in seconds.
     pub ttl: u64,
-    /// Lookup result.
+    /// Lookup result in the tenant's private namespace.
     pub lookup: Lookup,
+    /// Hit on a shared entry, when the private lookup missed.
+    pub shared_hit: Option<(u64, f32)>,
+    /// True when personal data was found (never eligible for sharing).
+    pub personal_data: bool,
+    /// Requested model, for the promotion key.
+    pub model: String,
 }
 
 /// Build the router.
@@ -450,12 +466,20 @@ async fn chat_inner(
         r
     } else {
         let keyed = key_request(st, &tenant, &prepared).await;
-        match keyed.lookup.hit {
-            Some((id, sim)) => match serve_hit(st, &prepared, &keyed, id, sim, started).await {
-                Some(r) => r,
-                None => miss(st, &tenant, &prepared, keyed, started).await?,
-            },
-            None => miss(st, &tenant, &prepared, keyed, started).await?,
+        match (keyed.lookup.hit, keyed.shared_hit) {
+            (Some((id, sim)), _) => {
+                match serve_hit(st, &prepared, &keyed, id, sim, started).await {
+                    Some(r) => r,
+                    None => miss(st, &tenant, &prepared, keyed, started).await?,
+                }
+            }
+            (None, Some((id, _))) => {
+                match serve_shared_hit(st, &tenant, &prepared, &keyed, id, started).await {
+                    Some(r) => r,
+                    None => miss(st, &tenant, &prepared, keyed, started).await?,
+                }
+            }
+            (None, None) => miss(st, &tenant, &prepared, keyed, started).await?,
         }
     };
     if flagged {
@@ -492,12 +516,20 @@ pub async fn key_request(st: &Arc<AppState>, tenant: &str, prepared: &Prepared) 
         embedder: embedder.to_string(),
     };
     let ttl = st.ttl.classify(&prepared.prompt).seconds();
-    let lookup = read!(st.engine).lookup(
-        &[scope.namespace()],
-        &template.slots.key(),
-        &vector,
-        now_secs(),
-    );
+    let now = now_secs();
+    let slots = template.slots.key();
+    let (lookup, shared_hit) = {
+        let engine = read!(st.engine);
+        let lookup = engine.lookup(&[scope.namespace()], &slots, &vector, now);
+        let shared_hit = if lookup.hit.is_none() && st.config.sharing.enabled {
+            engine
+                .lookup(&[scope.shared().namespace()], &slots, &vector, now)
+                .hit
+        } else {
+            None
+        };
+        (lookup, shared_hit)
+    };
     Keyed {
         tenant: tenant.to_string(),
         scope,
@@ -505,6 +537,9 @@ pub async fn key_request(st: &Arc<AppState>, tenant: &str, prepared: &Prepared) 
         vector,
         ttl,
         lookup,
+        shared_hit,
+        personal_data: !prepared.masked.is_clean(),
+        model: prepared.model.clone(),
     }
 }
 
@@ -557,6 +592,51 @@ async fn serve_hit(
     Some(r)
 }
 
+/// Serve a shared entry to another tenant: padded to a sampled miss latency and presented
+/// exactly like a miss, so neither timing nor headers reveal that someone else asked.
+async fn serve_shared_hit(
+    st: &Arc<AppState>,
+    tenant: &str,
+    prepared: &Prepared,
+    keyed: &Keyed,
+    id: u64,
+    started: Instant,
+) -> Option<Response> {
+    let payload = lock!(st.store)
+        .payload(crate::store::SYSTEM_TENANT, id)
+        .ok()
+        .flatten()?;
+    let v = hit_body(&payload, &prepared.masked)?;
+    inc(&st.metrics.hits);
+    inc(&st.metrics.cross_tenant_hits);
+    add(
+        &st.metrics.saved_micro_eur,
+        cost_micro_eur(v.get("usage"), st.config.price(&prepared.model)),
+    );
+    if st.config.sharing.pad_cross_tenant {
+        let target = {
+            let mut rng = lock!(st.padding_rng);
+            st.padding
+                .sample(tenant, &prepared.model, prepared.stream, &mut rng)
+        };
+        let added = pad_until(started, target).await;
+        st.metrics.padding.push(added);
+    }
+    let mut r = if prepared.stream {
+        crate::sse::hit_response(&v)
+    } else {
+        (
+            StatusCode::OK,
+            [("content-type", "application/json")],
+            v.to_string(),
+        )
+            .into_response()
+    };
+    header(&mut r, "x-mnemosyne", "miss");
+    header(&mut r, "x-mnemosyne-reason", &keyed.lookup.reason);
+    Some(r)
+}
+
 /// Forward a request upstream; store the answer when `keyed` is given and it is storable.
 async fn forward(
     st: &Arc<AppState>,
@@ -597,6 +677,12 @@ async fn forward(
         .unwrap_or("application/json")
         .to_string();
     if prepared.stream {
+        st.padding.record(
+            tenant,
+            &prepared.model,
+            true,
+            started.elapsed().as_secs_f64() * 1000.0,
+        );
         return Ok(crate::sse::stream_miss(
             st.clone(),
             tenant.to_string(),
@@ -639,6 +725,7 @@ async fn forward(
     st.metrics
         .miss_overhead
         .push((total_ms - upstream_ms).max(0.0));
+    st.padding.record(tenant, &prepared.model, false, total_ms);
     Ok((
         StatusCode::OK,
         [("content-type", "application/json")],
@@ -667,6 +754,54 @@ pub fn store_answer(st: &Arc<AppState>, keyed: &Keyed, payload: &[u8]) {
     write!(st.engine).insert(meta, &keyed.vector);
     st.observe_idf(&keyed.template.text);
     inc(&st.metrics.stored);
+    if st.config.sharing.enabled {
+        promote(st, keyed, payload);
+    }
+}
+
+/// Count this miss towards k-tenant promotion and publish a shared copy on the k-th tenant.
+fn promote(st: &Arc<AppState>, keyed: &Keyed, payload: &[u8]) {
+    let slots = keyed.template.slots.key();
+    let key = PromotionKey {
+        template: &keyed.template.text,
+        slots: &slots,
+        model: &keyed.model,
+        system_prompt_sha256: &keyed.scope.system_prompt_sha256,
+    };
+    let (visibility, _) = {
+        let mut store = lock!(st.store);
+        st.promotion
+            .observe(&mut *store, &keyed.tenant, &key, keyed.personal_data)
+    };
+    // Earlier turns are private context: only first-turn questions are shared.
+    let first_turn = keyed.scope.context_sha256 == mnemosyne_core::template::sha256_hex("");
+    if visibility != Visibility::Shared || !first_turn {
+        return;
+    }
+    let shared_ns = keyed.scope.shared().namespace();
+    if read!(st.engine)
+        .find_exact(shared_ns, &keyed.template.text, &slots)
+        .is_some()
+    {
+        return;
+    }
+    let now = now_secs();
+    let meta = EntryMeta {
+        id: random_u64(),
+        tenant: crate::store::SYSTEM_TENANT.to_string(),
+        namespace: shared_ns,
+        template: keyed.template.text.clone(),
+        slots,
+        created: now,
+        expires: now + keyed.ttl,
+        shared: true,
+    };
+    if let Err(e) = lock!(st.store).put_entry(&meta, &keyed.vector, payload) {
+        tracing::warn!(error = %e, "cannot store shared entry");
+        return;
+    }
+    write!(st.engine).insert(meta, &keyed.vector);
+    inc(&st.metrics.promotions);
 }
 
 fn stats_allowed(st: &AppState, headers: &HeaderMap) -> bool {

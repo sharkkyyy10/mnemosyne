@@ -414,6 +414,29 @@ impl Store {
     }
 }
 
+impl mnemosyne_core::promotion::PromotionBackend for Store {
+    fn insert(&mut self, key: [u8; 32], tenant: [u8; 32]) {
+        let r = self.conn.execute(
+            "INSERT OR IGNORE INTO promotions (key_hmac, tenant_hmac) VALUES (?1, ?2)",
+            params![key.to_vec(), tenant.to_vec()],
+        );
+        if let Err(e) = r {
+            tracing::warn!(error = %e, "cannot record promotion observation");
+        }
+    }
+
+    fn distinct(&self, key: &[u8; 32]) -> usize {
+        self.conn
+            .query_row(
+                "SELECT COUNT(DISTINCT tenant_hmac) FROM promotions WHERE key_hmac = ?1",
+                params![key.to_vec()],
+                |r| r.get::<_, i64>(0),
+            )
+            .map(|n| n.max(0) as usize)
+            .unwrap_or(0)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

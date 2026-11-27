@@ -227,9 +227,60 @@ impl Playground {
     }
 }
 
+/// The k-tenant promotion rule, for the "three companies" simulation.
+#[wasm_bindgen]
+pub struct SharingSim {
+    table: mnemosyne_core::promotion::PromotionTable,
+    backend: mnemosyne_core::promotion::MemoryBackend,
+}
+
+#[wasm_bindgen]
+impl SharingSim {
+    /// New simulation with `k` distinct tenants needed.
+    #[wasm_bindgen(constructor)]
+    pub fn new(k: usize) -> SharingSim {
+        SharingSim {
+            table: mnemosyne_core::promotion::PromotionTable::new([0x42; 32], k),
+            backend: mnemosyne_core::promotion::MemoryBackend::default(),
+        }
+    }
+
+    /// A tenant misses on a prompt; returns `{"visibility", "tenants", "k", "personal_data"}`.
+    pub fn observe(&mut self, tenant: &str, prompt: &str) -> String {
+        let masked = pii::mask(prompt);
+        let t = analyze(&masked.text);
+        let slots = t.slots.key();
+        let key = mnemosyne_core::promotion::PromotionKey {
+            template: &t.text,
+            slots: &slots,
+            model: "demo",
+            system_prompt_sha256: "",
+        };
+        let (vis, n) = self
+            .table
+            .observe(&mut self.backend, tenant, &key, !masked.is_clean());
+        json!({ "visibility": vis, "tenants": n, "k": self.table.k, "personal_data": !masked.is_clean() }).to_string()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sharing_sim_promotes_on_the_third_tenant() {
+        let mut s = SharingSim::new(3);
+        let q = "What is the refund policy for France?";
+        let v = |x: String| serde_json::from_str::<Value>(&x).unwrap()["visibility"].clone();
+        assert_eq!(v(s.observe("a", q)), "private");
+        assert_eq!(v(s.observe("a", q)), "private");
+        assert_eq!(v(s.observe("b", q)), "private");
+        assert_eq!(v(s.observe("c", q)), "shared");
+        let mut p = SharingSim::new(3);
+        for t in ["a", "b", "c"] {
+            assert_eq!(v(p.observe(t, "mail jane@example.org")), "private");
+        }
+    }
 
     #[test]
     fn base64_round_trip() {

@@ -98,6 +98,45 @@ real lookups on both sides of the threshold, which is what the bound needs.
 The error-guarantee idea comes from [vCache](https://arxiv.org/abs/2502.03771) (ICLR 2026), which
 learns per-prompt thresholds; the conformal variant here is our implementation choice.
 
+## The shared cache that can't leak
+
+Sharing answers across tenants raises everyone's hit rate but invites probing: a fast answer tells
+you somebody else asked. Mnemosyne's **crowd-proven sharing** resolves that trade-off:
+
+- **k-tenant promotion.** Every entry starts private. It becomes shared only when at least `k`
+  distinct tenants (default 3) have independently missed on the same
+  `(template, canonical slots, model, system prompt)` key, counted as HMACs under a server secret
+  (`promotions(key_hmac, tenant_hmac)`, `COUNT(DISTINCT tenant_hmac)`). Shared answers are, by
+  construction, answers to questions many organisations ask. Prompts with any personal-data finding
+  and follow-up turns are never eligible.
+- **Latency padding.** A hit on a shared entry is delayed to a latency sampled from the asking
+  tenant's own last 512 misses (per model and streaming mode) and labelled `X-Mnemosyne: miss`.
+  Same-tenant hits stay fast. In the test suite, over 200 trials against a jittered upstream, a
+  two-sample Kolmogorov–Smirnov test cannot tell padded shared hits from that tenant's misses at
+  p < 0.01.
+
+Twelve tenants drawing from the same question popularity ([`bench.json`](site/public/demo/bench.json),
+section `sharing`):
+
+| configuration | hit rate | shared entries | false hits |
+|---|---|---|---|
+| private caches only | 57.4% | 0 | 0 |
+| sharing, k = 2 | 72.8% | 1808 | 0 |
+| **sharing, k = 3** | **68.2%** | 999 | 0 |
+| sharing, k = 5 | 63.0% | 461 | 0 |
+
+Config: `[sharing] enabled = true, k = 3, pad_cross_tenant = true`. Metrics: `shared_entries`,
+`cross_tenant_hits`, `padding_ms_p50`.
+
+**Closest work:** [vCache](https://arxiv.org/abs/2502.03771) (per-prompt learned thresholds with
+error-rate guarantees), [MeanCache](https://arxiv.org/abs/2403.02694) (federated similarity model for
+privacy), [SafeKV](https://arxiv.org/abs/2508.08438) (selective cross-tenant KV-cache sharing), the
+timing attacks on shared caches ([The Early Bird Catches the Leak](https://arxiv.org/abs/2409.20002),
+[InputSnatch](https://arxiv.org/abs/2411.18191)) and the
+[key-collision attack paper](https://arxiv.org/abs/2601.23088), which recommends per-user isolation
+and calls the performance and security trade-off hard to avoid. We found no direct prior art for
+crowd-proven sharing in our searches (November 2026); treat its novelty as a hypothesis.
+
 ## Honest limits
 
 - The hashing embedder is lexical: only 26.8% of paraphrase pairs clear the α = 0.01 threshold in the
@@ -111,6 +150,8 @@ learns per-prompt thresholds; the conformal variant here is our implementation c
 - Requests without a `temperature` are treated as temperature 1 (the usual provider default) and
   bypass the cache; set `cache.default_temperature` to change that. Tool calls, `n > 1`,
   non-text content and temperatures above 0.7 always bypass.
+- Padding hides timing, not budgets: a shared hit is not charged to the asking tenant. k-anonymity
+  with k = 3 still tells a prober, through the answer itself, that the question is common.
 - All published numbers come from a synthetic corpus.
 
 ## Privacy

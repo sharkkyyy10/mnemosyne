@@ -22,6 +22,7 @@
       <a class="brand" href="#main" aria-label="Mnemosyne home"><img src="/favicon.svg" alt="" width="28" height="28" /> Mnemosyne</a>
       <nav aria-label="Sections">
         <a href="#playground">Playground</a>
+        <a href="#sharing">Sharing</a>
         <a href="#guarantee">Guarantee</a>
         <a href="#how">How it works</a>
         <a href="#limits">Limits</a>
@@ -77,6 +78,24 @@
           <p id="cn-tip" class="cn-tip" aria-live="polite">Point at a star to light up its region.</p>
         </div>
         <p class="counter"><span id="cn-counter" data-target="0">0%</span> of live benchmark queries served from memory, with the threshold calibrated from shadow labels.</p>
+      </section>
+
+      <section id="sharing" aria-labelledby="sh-h">
+        <h2 id="sh-h">The shared cache that can't leak</h2>
+        <p>Every answer starts private to its company. It joins a shared commons only when <b>three</b> distinct companies have independently asked the same question with the same facts, counted as keyed hashes so nobody stores anyone's prompt. A hit on a shared answer is delayed to a latency sampled from the asker's own misses and labelled like a miss, so a prober cannot tell "someone else asked" from "nobody asked". Questions with personal data are never shared.</p>
+        <div class="sh">
+          <label for="sh-input">Question</label>
+          <input id="sh-input" type="text" value="What is the refund policy for France?" />
+          <div class="sh-row">
+            <button type="button" data-tenant="company-a" aria-pressed="false">Company A asks</button>
+            <button type="button" data-tenant="company-b" aria-pressed="false">Company B asks</button>
+            <button type="button" data-tenant="company-c" aria-pressed="false">Company C asks</button>
+            <button type="button" id="sh-reset">Reset</button>
+          </div>
+          <p class="sh-entry-wrap">Cache entry: <span id="sh-entry" data-visibility="private">private · 0 of 3</span></p>
+          <p id="sh-status" class="muted" aria-live="polite"></p>
+        </div>
+        <p>With twelve companies drawing from the same question popularity, private caches alone answered <span data-bench="private-only">…</span> of queries; with sharing at k = 3, <span data-bench="shared-k3">…</span>, with <span data-bench="shared-k3-fh">…</span> false hits (<a href="/demo/bench.json">bench.json</a>, section "sharing").</p>
       </section>
 
       <section id="guarantee" aria-labelledby="g-h">
