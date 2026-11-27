@@ -6,6 +6,7 @@
 //! - [`pii`] and [`injection`] are the firewall checks; [`ttl`] decides lifetimes.
 //! - [`corpus`] is the seeded synthetic corpus used by tests and the benchmark.
 
+pub mod cache;
 pub mod conformal;
 pub mod corpus;
 pub mod countries;

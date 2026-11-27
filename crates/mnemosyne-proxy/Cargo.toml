@@ -12,7 +12,30 @@ name = "mnemosyne"
 path = "src/main.rs"
 
 [dependencies]
+aes-gcm = "0.11.1"
+anyhow = "1.0.105"
+axum = "0.8.9"
+bytes = "1.12.2"
+clap = { version = "4.6.10", features = ["derive"] }
+futures-util = "0.3.34"
+getrandom = "0.4.3"
+hex = "0.4.3"
+hkdf = "0.13.0"
+lru = "0.19.2"
 mnemosyne-core = { path = "../mnemosyne-core" }
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json", "stream", "http2"] }
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = "0.11.2"
+subtle = "2.6.1"
+tokio = { version = "1.54.1", features = ["full"] }
+toml = "1.2.3"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+tempfile = "3.27.0"

@@ -374,6 +374,19 @@ pub fn mask(text: &str) -> Masked {
     }
 }
 
+/// Mask several texts (the messages of one request) with one shared placeholder numbering.
+pub fn mask_many(texts: &[&str]) -> (Vec<String>, Masked) {
+    const SEP: char = '\u{0}';
+    let joined = texts
+        .iter()
+        .map(|t| t.replace(SEP, " "))
+        .collect::<Vec<_>>()
+        .join("\u{0}");
+    let m = mask(&joined);
+    let parts = m.text.split(SEP).map(String::from).collect();
+    (parts, m)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -465,6 +478,16 @@ mod tests {
         }
         out.push_str(&s.finish());
         assert_eq!(out, "Sure, I wrote to jane@example.org today.");
+    }
+
+    #[test]
+    fn mask_many_shares_numbering() {
+        let (parts, m) = mask_many(&[
+            "from jane@example.org",
+            "to bob@example.org and jane@example.org",
+        ]);
+        assert_eq!(parts, vec!["from [EMAIL_1]", "to [EMAIL_2] and [EMAIL_1]"]);
+        assert_eq!(m.unmask("[EMAIL_2]"), "bob@example.org");
     }
 
     #[test]

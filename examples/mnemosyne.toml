@@ -1,0 +1,53 @@
+# Mnemosyne example configuration. Secrets never go in this file:
+#   MNEMOSYNE_MASTER_KEY    32-byte hex key for per-tenant encryption (openssl rand -hex 32)
+#   MNEMOSYNE_UPSTREAM_KEY  API key of the upstream chat-completions provider
+#   MNEMOSYNE_ADMIN_TOKEN   bearer token for /admin/* routes
+
+moonshot = true             # cache immune system: learn slot classes from confirmed false hits
+
+[server]
+listen = "127.0.0.1:8080"
+database = "mnemosyne.db"
+protect_stats = false       # set true to require the admin token for /stats and /metrics
+
+[upstream]
+base_url = "https://api.example.com/v1"   # any chat-completions-compatible API
+timeout_ms = 120000
+
+[cache]
+alpha = 0.01                # target false-hit probability
+tau_floor = 0.80            # thresholds never go below this similarity
+initial_tau = 0.95          # threshold until enough labels exist
+shadow_rate = 0.02          # share of lookups verified in the background
+recalibrate_every = 200
+bypass_hot_temperature = true
+default_temperature = 1.0   # assumed when a request sets none
+
+[embedder]
+kind = "hash"               # or "http" to use an internal embedding service
+# url = "http://embeddings.internal:8000/embed"
+timeout_ms = 2000
+dim = 512
+
+[pii]
+mode = "mask"               # mask | block | off
+
+[injection]
+action = "flag"             # flag | block
+threshold = 1.0
+
+[sharing]
+enabled = true
+k = 3                       # distinct tenants before an entry becomes shared
+pad_cross_tenant = true
+
+[tenants.acme]
+api_keys = ["change-me-acme"]
+monthly_budget_eur = 200.0
+
+[tenants.globex]
+api_key_sha256 = ["9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"]
+
+[prices."small-model"]
+input_eur_per_mtok = 0.15
+output_eur_per_mtok = 0.60
