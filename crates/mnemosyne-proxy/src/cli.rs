@@ -56,12 +56,47 @@ pub enum Command {
         #[arg(long)]
         out: Option<PathBuf>,
     },
+    /// Run the deterministic benchmark and write its result files.
+    Bench {
+        /// Benchmark results.
+        #[arg(long, default_value = "site/public/demo/bench.json")]
+        out: PathBuf,
+        /// Constellation (2D projection of templates).
+        #[arg(long, default_value = "site/public/demo/constellation.json")]
+        constellation: PathBuf,
+        /// Playground corpus and calibration.
+        #[arg(long, default_value = "site/public/demo/corpus.json")]
+        corpus: PathBuf,
+        /// Measured latency (not deterministic, so kept apart).
+        #[arg(long, default_value = "site/public/demo/latency.json")]
+        latency: PathBuf,
+        /// Small sizes, for a fast check.
+        #[arg(long)]
+        quick: bool,
+    },
 }
 
 /// Run the CLI.
 pub async fn run(cli: Cli) -> Result<()> {
     match cli.command {
         Command::Serve { config } => serve(&config).await,
+        Command::Bench {
+            out,
+            constellation,
+            corpus,
+            latency,
+            quick,
+        } => {
+            crate::bench::run_to_files(&out, &constellation, Some(&corpus), Some(&latency), quick)?;
+            eprintln!(
+                "wrote {}, {}, {} and {}",
+                out.display(),
+                constellation.display(),
+                corpus.display(),
+                latency.display()
+            );
+            Ok(())
+        }
         Command::Inspect { prompt } => {
             println!("{}", serde_json::to_string_pretty(&inspect(&prompt))?);
             Ok(())

@@ -1,5 +1,6 @@
 //! Mnemosyne proxy: a semantic cache and firewall in front of chat-completion APIs.
 
+pub mod bench;
 pub mod budget;
 pub mod cli;
 pub mod config;
