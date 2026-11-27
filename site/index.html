@@ -23,6 +23,7 @@
       <nav aria-label="Sections">
         <a href="#playground">Playground</a>
         <a href="#sharing">Sharing</a>
+        <a href="#immune">Immune</a>
         <a href="#guarantee">Guarantee</a>
         <a href="#how">How it works</a>
         <a href="#limits">Limits</a>
@@ -96,6 +97,16 @@
           <p id="sh-status" class="muted" aria-live="polite"></p>
         </div>
         <p>With twelve companies drawing from the same question popularity, private caches alone answered <span data-bench="private-only">…</span> of queries; with sharing at k = 3, <span data-bench="shared-k3">…</span>, with <span data-bench="shared-k3-fh">…</span> false hits (<a href="/demo/bench.json">bench.json</a>, section "sharing").</p>
+      </section>
+
+      <section id="immune" aria-labelledby="im-h">
+        <h2 id="im-h">The cache immune system</h2>
+        <p>Some distinctions are not in any slot grammar: <q>pro</q> and <q>max</q> plans are one word apart. Every confirmed false hit becomes an <b>antibody</b>: the two prompts are diffed, the substituted words become a learned slot class, and prompts that differ only inside it can never hit each other again. Antibodies confirmed by three tenants are shared as keyed hashes, never as words, and retire after 90 idle days.</p>
+        <div class="im">
+          <button type="button" id="im-run">Run the immune response</button>
+          <ol id="im-steps" class="im-steps" aria-live="polite"></ol>
+        </div>
+        <p class="muted small">Learning slot classes from labelled errors is related to <a href="https://arxiv.org/abs/2605.24914">MVR-cache</a> (learned prompt segmentation) and <a href="https://arxiv.org/abs/2502.03771">vCache</a> (learned per-prompt thresholds). We found no direct prior art for learning slot classes from verified false hits; treat that as a hypothesis.</p>
       </section>
 
       <section id="guarantee" aria-labelledby="g-h">

@@ -137,6 +137,29 @@ timing attacks on shared caches ([The Early Bird Catches the Leak](https://arxiv
 and calls the performance and security trade-off hard to avoid. We found no direct prior art for
 crowd-proven sharing in our searches (November 2026); treat its novelty as a hypothesis.
 
+## The cache immune system
+
+Some distinctions are in no slot grammar: "pro" and "max" plans are one word apart. Every confirmed
+false hit (from shadow verification or `POST /admin/false-hit`) becomes an **antibody**: the two
+templates are diffed token by token, and a substitution of one or two tokens on each side becomes a
+learned slot class (`LEARNED_n = {pro, max, ultra}`, merged with union-find). Prompts that differ
+only inside a class never hit each other again, across the tenant. Antibodies confirmed by `k`
+tenants with at least two confirmations are shared, as keyed hashes of the tokens, never the tokens.
+A class that blocks nothing for 90 days is retired.
+
+On a seeded corpus with a hidden product-tier distinction under a fixed 0.80 threshold
+([`bench.json`](site/public/demo/bench.json), section `immune`, 3,333 queries):
+2,748 false hits without immunity; with it, false hits before the 1st,
+2nd and 3rd antibody were 1, 1, 1, and
+0 after. The hit rate on unrelated prompts was
+88.06% before and 88.06% after.
+
+It is on by default (`moonshot = true`; set `moonshot = false` to turn it off). Closest work:
+[MVR-cache](https://arxiv.org/abs/2605.24914) (learned prompt segmentation for semantic caching) and
+[vCache](https://arxiv.org/abs/2502.03771) (learned per-prompt thresholds). We found no direct prior
+art for learning slot classes from verified false hits in our searches (November 2026); treat it as
+a hypothesis.
+
 ## Honest limits
 
 - The hashing embedder is lexical: only 26.8% of paraphrase pairs clear the α = 0.01 threshold in the

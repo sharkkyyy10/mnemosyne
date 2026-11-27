@@ -221,6 +221,7 @@ pub fn spawn_maintenance(state: Arc<AppState>) {
                 tracing::info!(removed = n, "purged expired entries");
             }
             state.save_idf();
+            crate::immune_hook::decay(&state);
         }
     });
 }

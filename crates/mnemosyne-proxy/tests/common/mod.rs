@@ -121,11 +121,17 @@ pub struct Harness {
 pub const ADMIN: &str = "admin-secret";
 
 pub async fn spawn(extra: &str) -> Harness {
+    spawn_with("", extra).await
+}
+
+/// Like [`spawn`], with top-level keys (such as `moonshot`) placed before every table.
+pub async fn spawn_with(root: &str, extra: &str) -> Harness {
     let (upstream_url, mock) = spawn_mock().await;
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("m.db");
     let text = format!(
         r#"
+{root}
 [server]
 database = "{}"
 [upstream]

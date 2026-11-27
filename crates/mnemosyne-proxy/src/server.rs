@@ -18,6 +18,7 @@ use lru::LruCache;
 use mnemosyne_core::cache::{Engine, EntryMeta, Lookup};
 use mnemosyne_core::conformal::Calibration;
 use mnemosyne_core::embed::{Embedder, HashEmbedder};
+use mnemosyne_core::immune::Immune;
 use mnemosyne_core::injection;
 use mnemosyne_core::injection::InjectionAction;
 use mnemosyne_core::pii::Masked;
@@ -77,6 +78,8 @@ pub struct AppState {
     pub metrics: Metrics,
     /// TTL rules.
     pub ttl: TtlRules,
+    /// The cache immune system (learned slot classes).
+    pub immune: Mutex<Immune>,
     /// Crowd-proven sharing rule.
     pub promotion: PromotionTable,
     /// Miss-latency reservoirs for padding cross-tenant hits.
@@ -165,6 +168,13 @@ impl AppState {
         for e in entries {
             engine.insert(e.meta, &e.vector);
         }
+        let mut immune = Immune::new(PromotionTable::new(
+            crypto.derive("immune"),
+            config.sharing.k,
+        ));
+        for class in crate::immune_hook::load(&store)? {
+            immune.restore(class);
+        }
         let http_embedder = match config.embedder.kind {
             EmbedderKind::Http => Some(HttpEmbedder::new(
                 &config.embedder.url,
@@ -189,6 +199,7 @@ impl AppState {
             tenants_by_key,
             embed_cache: Mutex::new(LruCache::new(cap)),
             idf_pending: AtomicU64::new(0),
+            immune: Mutex::new(immune),
             promotion: PromotionTable::new(crypto.derive("promotion"), config.sharing.k),
             padding: Padding::default(),
             padding_rng: Mutex::new(Rng::new(random_u64())),
@@ -351,6 +362,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/stats", get(stats))
         .route("/admin/flush", post(admin_flush))
         .route("/admin/recalibrate", post(admin_recalibrate))
+        .route("/admin/false-hit", post(admin_false_hit))
         .layer(DefaultBodyLimit::max(8 * 1024 * 1024))
         .with_state(state)
 }
@@ -518,18 +530,43 @@ pub async fn key_request(st: &Arc<AppState>, tenant: &str, prepared: &Prepared) 
     let ttl = st.ttl.classify(&prepared.prompt).seconds();
     let now = now_secs();
     let slots = template.slots.key();
+    let fired = std::cell::RefCell::new(Vec::new());
     let (lookup, shared_hit) = {
+        let immune = lock!(st.immune);
+        let moonshot = st.config.moonshot && !immune.is_empty();
+        let blocker = |m: &EntryMeta| -> Option<String> {
+            if !moonshot {
+                return None;
+            }
+            let id = immune.blocks(tenant, &template.text, &m.template)?;
+            fired.borrow_mut().push(id);
+            Some(format!("LEARNED_{id} differs"))
+        };
         let engine = read!(st.engine);
-        let lookup = engine.lookup(&[scope.namespace()], &slots, &vector, now);
+        let lookup = engine.lookup_guarded(&[scope.namespace()], &slots, &vector, now, &blocker);
         let shared_hit = if lookup.hit.is_none() && st.config.sharing.enabled {
             engine
-                .lookup(&[scope.shared().namespace()], &slots, &vector, now)
+                .lookup_guarded(
+                    &[scope.shared().namespace()],
+                    &slots,
+                    &vector,
+                    now,
+                    &blocker,
+                )
                 .hit
         } else {
             None
         };
         (lookup, shared_hit)
     };
+    let fired = fired.into_inner();
+    if !fired.is_empty() {
+        let mut immune = lock!(st.immune);
+        for id in &fired {
+            immune.fired(*id, now);
+        }
+        add(&st.metrics.antibody_blocks, fired.len() as u64);
+    }
     Keyed {
         tenant: tenant.to_string(),
         scope,
@@ -913,6 +950,59 @@ async fn admin_recalibrate(State(st): State<Arc<AppState>>, headers: HeaderMap) 
 }
 
 use axum::Json;
+
+#[derive(serde::Deserialize)]
+struct FalseHitReport {
+    tenant: String,
+    /// Entry id from the `X-Mnemosyne-Entry` header of the wrong answer.
+    entry: String,
+    /// The prompt that received the wrong answer.
+    prompt: String,
+}
+
+/// Report a false hit by hand: the entry is dropped and, with `moonshot`, an antibody forms.
+async fn admin_false_hit(
+    State(st): State<Arc<AppState>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if let Some(r) = admin_denied(&st, &headers) {
+        return r;
+    }
+    let bad = |m: &str| {
+        error_response(&Reject::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_request_error",
+            m,
+        ))
+    };
+    let Ok(report) = serde_json::from_slice::<FalseHitReport>(&body) else {
+        return bad("expected {\"tenant\", \"entry\", \"prompt\"}");
+    };
+    let Ok(id) = u64::from_str_radix(report.entry.trim(), 16) else {
+        return bad("entry must be hex");
+    };
+    let Some((owner, cached)) = read!(st.engine)
+        .entry(id)
+        .map(|e| (e.tenant.clone(), e.template.clone()))
+    else {
+        return bad("no such entry for this tenant");
+    };
+    if owner != report.tenant {
+        return bad("no such entry for this tenant");
+    }
+    let query = analyze(&mnemosyne_core::pii::mask(&report.prompt).text).text;
+    crate::shadow::confirmed_false_hit(&st, &report.tenant, id, &query);
+    inc(&st.metrics.false_hits);
+    let antibody = lock!(st.immune)
+        .blocks(&report.tenant, &query, &cached)
+        .map(|c| format!("LEARNED_{c}"));
+    Json(json!({ "removed": id_hex(id), "antibody": antibody })).into_response()
+}
+
+fn id_hex(id: u64) -> String {
+    format!("{id:016x}")
+}
 
 /// Response with a streaming body.
 pub fn streaming_response(status: StatusCode, content_type: &str, body: Body) -> Response {

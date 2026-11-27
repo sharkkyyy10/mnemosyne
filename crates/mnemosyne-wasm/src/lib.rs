@@ -263,6 +263,96 @@ impl SharingSim {
     }
 }
 
+/// The cache immune system, live: a false hit, an antibody, and the same attack blocked.
+#[wasm_bindgen]
+pub struct ImmuneDemo {
+    engine: Engine,
+    embedder: HashEmbedder,
+    immune: mnemosyne_core::immune::Immune,
+    prompts: HashMap<u64, String>,
+    last_false_hit: Option<(u64, String)>,
+    next: u64,
+}
+
+#[wasm_bindgen]
+impl ImmuneDemo {
+    /// An empty cache with its own fresh embedder (idf starts at 1.0) and a fixed 0.80
+    /// threshold, so a one-word difference can slip through.
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> ImmuneDemo {
+        let embedder = HashEmbedder::default();
+        ImmuneDemo {
+            engine: Engine::new(embedder.dim(), Calibration::initial(0.01, 0.80, 0.80), 8),
+            embedder,
+            immune: mnemosyne_core::immune::Immune::new(
+                mnemosyne_core::promotion::PromotionTable::new([0x24; 32], 3),
+            ),
+            prompts: HashMap::new(),
+            last_false_hit: None,
+            next: 1,
+        }
+    }
+
+    /// Ask a question; every distinct question has its own true answer.
+    /// Returns `{"decision", "reason", "false_hit", "served"}`.
+    pub fn ask(&mut self, prompt: &str) -> String {
+        let t = analyze(prompt);
+        let v = self.embedder.embed(&t.text);
+        let immune = &self.immune;
+        let blocker = |m: &EntryMeta| {
+            immune
+                .blocks("demo", &t.text, &m.template)
+                .map(|id| format!("LEARNED_{id} differs"))
+        };
+        let l = self
+            .engine
+            .lookup_guarded(&[1], &t.slots.key(), &v, 1, &blocker);
+        match l.hit {
+            Some((id, sim)) => {
+                let served = self.prompts.get(&id).cloned().unwrap_or_default();
+                let false_hit = served != prompt;
+                if false_hit {
+                    self.last_false_hit = Some((id, t.text.clone()));
+                }
+                json!({ "decision": "HIT", "reason": format!("similarity {sim:.3} ≥ τ 0.800"), "false_hit": false_hit, "served": served }).to_string()
+            }
+            None => {
+                let id = self.next;
+                self.next += 1;
+                let meta = EntryMeta {
+                    id,
+                    tenant: "demo".into(),
+                    namespace: 1,
+                    template: t.text.clone(),
+                    slots: t.slots.key(),
+                    created: 0,
+                    expires: u64::MAX,
+                    shared: false,
+                };
+                self.engine.insert(meta, &v);
+                self.prompts.insert(id, prompt.to_string());
+                json!({ "decision": "MISS", "reason": l.reason, "false_hit": false, "served": Value::Null }).to_string()
+            }
+        }
+    }
+
+    /// Confirm the last false hit: drop the entry and form an antibody. Returns the class name.
+    pub fn confirm(&mut self) -> Option<String> {
+        let (id, query) = self.last_false_hit.take()?;
+        let cached = self.engine.remove(id)?.template;
+        self.prompts.remove(&id);
+        self.immune
+            .learn("demo", &query, &cached, 1)
+            .map(|c| format!("LEARNED_{c}"))
+    }
+}
+
+impl Default for ImmuneDemo {
+    fn default() -> Self {
+        ImmuneDemo::new()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -280,6 +370,24 @@ mod tests {
         for t in ["a", "b", "c"] {
             assert_eq!(v(p.observe(t, "mail jane@example.org")), "private");
         }
+    }
+
+    #[test]
+    fn immune_demo_blocks_the_second_attack() {
+        let mut d = ImmuneDemo::new();
+        let pro = "What is the monthly price of the pro plan for a laptop in France?";
+        let max = "What is the monthly price of the max plan for a laptop in France?";
+        let v = |x: String| serde_json::from_str::<Value>(&x).unwrap();
+        assert_eq!(v(d.ask(pro))["decision"], "MISS");
+        let hit = v(d.ask(max));
+        assert_eq!(hit["decision"], "HIT");
+        assert_eq!(hit["false_hit"], true);
+        assert!(d.confirm().unwrap().starts_with("LEARNED_"));
+        assert_eq!(v(d.ask(pro))["decision"], "MISS");
+        let blocked = v(d.ask(max));
+        assert_eq!(blocked["decision"], "MISS");
+        assert!(blocked["reason"].as_str().unwrap().starts_with("LEARNED_"));
+        assert_eq!(v(d.ask(pro))["decision"], "HIT");
     }
 
     #[test]

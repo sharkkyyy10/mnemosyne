@@ -523,10 +523,11 @@ table.data td {
   gap: var(--s1);
   margin: var(--s2) 0;
 }
-.sh-row button {
+.sh-row [data-tenant],
+#sh-reset {
   cursor: pointer;
 }
-.sh-row button[aria-pressed="true"] {
+.sh-row [aria-pressed="true"] {
   border-color: var(--violet-text);
   background: var(--ink-3);
 }
@@ -546,4 +547,59 @@ table.data td {
   background: var(--gold);
   border-color: var(--gold);
   box-shadow: 0 0 24px rgba(232, 195, 106, 0.7);
+}
+.im {
+  background: var(--ink-2);
+  border: 1px solid var(--ink-3);
+  border-radius: 16px;
+  padding: var(--s3);
+}
+#im-run {
+  cursor: pointer;
+}
+.im-steps {
+  margin: var(--s2) 0 0;
+  padding-left: var(--s3);
+}
+.im-steps li {
+  margin-bottom: var(--s1);
+  padding: var(--s1) var(--s2);
+  border-radius: 8px;
+  border-left: 3px solid var(--ink-3);
+  animation: im-in 0.5s ease both;
+}
+.im-steps .im-bad {
+  border-color: var(--bad);
+  background: rgba(255, 143, 143, 0.1);
+  animation: im-flash 0.9s ease both;
+}
+.im-steps .im-anti {
+  border-color: var(--violet-text);
+  background: rgba(139, 124, 246, 0.12);
+}
+.im-steps .im-ok {
+  border-color: var(--ok);
+}
+.tag {
+  font-weight: 600;
+  color: var(--gold);
+}
+@keyframes im-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes im-flash {
+  0%,
+  40% {
+    background: rgba(255, 143, 143, 0.45);
+  }
+  100% {
+    background: rgba(255, 143, 143, 0.1);
+  }
 }

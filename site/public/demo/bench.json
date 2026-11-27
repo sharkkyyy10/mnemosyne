@@ -243,6 +243,23 @@
       "regions_never_hit": 37
     }
   ],
+  "immune": {
+    "antibodies": 3,
+    "false_hits_by_antibodies_formed": [
+      1,
+      1,
+      1,
+      0,
+      0,
+      0
+    ],
+    "false_hits_without_immunity": 2748,
+    "learned_classes": 3,
+    "queries": 3333,
+    "unrelated_hit_rate_after": 0.8806,
+    "unrelated_hit_rate_before": 0.8806,
+    "what": "a hidden product-tier distinction (basic, pro, max, ultra) under a fixed 0.80 threshold"
+  },
   "schema": 1,
   "sharing": {
     "calibration": "deployment calibration at alpha = 0.01",

@@ -168,6 +168,20 @@ impl Engine {
     /// A hit needs equal slots and `similarity ≥ τ(region of the query)`. Within a
     /// namespace, the most similar equal-slot candidate is the one considered.
     pub fn lookup(&self, namespaces: &[u64], slots: &SlotKey, vector: &[f32], now: u64) -> Lookup {
+        self.lookup_guarded(namespaces, slots, vector, now, &|_| None)
+    }
+
+    /// Like [`Engine::lookup`], with an extra guard: when `blocker` returns a reason for a
+    /// candidate, that candidate is treated as having different slots (the cache immune
+    /// system's learned slot classes plug in here).
+    pub fn lookup_guarded(
+        &self,
+        namespaces: &[u64],
+        slots: &SlotKey,
+        vector: &[f32],
+        now: u64,
+        blocker: &dyn Fn(&EntryMeta) -> Option<String>,
+    ) -> Lookup {
         let tau = self.calibration.tau_for(vector);
         let region = self.calibration.cluster_of(vector);
         let mut neighbours = Vec::new();
@@ -181,7 +195,8 @@ impl Engine {
                 if meta.expires <= now {
                     continue;
                 }
-                let slot_difference = describe_difference(slots, &meta.slots);
+                let slot_difference =
+                    describe_difference(slots, &meta.slots).or_else(|| blocker(meta));
                 if slot_difference.is_none() {
                     if best_equal.is_none_or(|(_, s)| sim > s) {
                         best_equal = Some((id, sim));

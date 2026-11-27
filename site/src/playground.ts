@@ -28,6 +28,7 @@ export interface WasmModule {
   default: (opts: { module_or_path: string }) => Promise<unknown>;
   Playground: PlaygroundCtor;
   SharingSim: new (k: number) => { observe(tenant: string, prompt: string): string };
+  ImmuneDemo: new () => { ask(prompt: string): string; confirm(): string | undefined };
 }
 
 let loaded: Promise<WasmModule> | undefined;

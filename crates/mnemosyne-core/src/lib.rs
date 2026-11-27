@@ -11,6 +11,7 @@ pub mod conformal;
 pub mod corpus;
 pub mod countries;
 pub mod embed;
+pub mod immune;
 pub mod index;
 pub mod injection;
 pub mod normalize;

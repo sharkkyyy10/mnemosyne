@@ -5,6 +5,7 @@ import "./style.css";
 import { mountCharts } from "./charts";
 import { mountConstellation } from "./constellation";
 import { pct } from "./format";
+import { mountImmune } from "./immune";
 import { applyMotion } from "./motion";
 import { loadWasm, mountPlayground } from "./playground";
 import { mountSharing } from "./sharing";
@@ -25,6 +26,8 @@ async function start(): Promise<void> {
   if (pg) jobs.push(mountPlayground(pg));
   const sh = document.getElementById("sharing");
   if (sh) jobs.push(loadWasm().then((m) => mountSharing(sh, m.SharingSim)));
+  const im = document.getElementById("immune");
+  if (im) jobs.push(loadWasm().then((m) => mountImmune(im, m.ImmuneDemo, motion)));
   if (g) {
     jobs.push(
       mountCharts(g).then((b) => {

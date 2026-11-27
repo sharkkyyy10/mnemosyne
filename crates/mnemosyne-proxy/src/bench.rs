@@ -479,6 +479,7 @@ pub fn run(sizes: Sizes) -> (Value, Value, Value, Value) {
     ));
 
     let sharing = sharing_section(&space, &deployed, sizes.stream_queries / 5);
+    let immune = immune_section(sizes.stream_queries / 3);
 
     let timed = simulate(
         &mut space,
@@ -521,6 +522,7 @@ pub fn run(sizes: Sizes) -> (Value, Value, Value, Value) {
         },
         "stream": { "queries": n, "zipf_exponent": 1.1, "distinct_questions": 3000, "configs": configs },
         "sharing": sharing,
+        "immune": immune,
         "deployment": {
             "what": "thresholds calibrated on shadow labels from one traffic stream, measured on an independent stream",
             "label_stream_seed": "0x1ABE1", "label_queries": label_stream.len(), "live_stream_seed": "0x5EEE", "queries": live.len(), "configs": deployment,
@@ -621,6 +623,140 @@ fn sharing_section(space: &Space, cal: &Calibration, per_tenant: usize) -> Value
         "queries_per_tenant": per_tenant,
         "calibration": "deployment calibration at alpha = 0.01",
         "runs": runs,
+    })
+}
+
+/// The cache immune system on a corpus with a hidden product-tier distinction: the tier word
+/// changes the answer but is not a slot, so a fixed 0.80 threshold lets tiers hit each other.
+fn immune_section(n: usize) -> Value {
+    use mnemosyne_core::immune::Immune;
+    use mnemosyne_core::promotion::PromotionTable;
+    const TIERS: [&str; 4] = ["basic", "pro", "max", "ultra"];
+    const PRODUCTS: [&str; 6] = ["laptop", "phone", "tablet", "camera", "printer", "router"];
+    const PLACES: [&str; 5] = ["France", "Spain", "Germany", "Italy", "Japan"];
+    let mut rng = Rng::new(0x1111);
+    let tiers: Vec<(String, (usize, usize, usize))> = (0..n)
+        .map(|_| {
+            let (t, p, c) = (rng.below(4), rng.below(6), rng.below(5));
+            (
+                format!(
+                    "What is the monthly price of the {} plan for a {} in {}?",
+                    TIERS[t], PRODUCTS[p], PLACES[c]
+                ),
+                (t, p, c),
+            )
+        })
+        .collect();
+    let mut emb = HashEmbedder::default();
+    for p in template_prompts() {
+        emb.observe(&analyze(&p.text()).text);
+    }
+    for (q, _) in tiers.iter().take(200) {
+        emb.observe(&analyze(q).text);
+    }
+    // Returns (hits, false hits before each antibody count, antibodies).
+    let serve = |queries: &[(String, (usize, usize, usize))], immune: &mut Immune, learn: bool| {
+        let mut engine = Engine::new(emb.dim(), fixed(TAU_FLOOR), 8);
+        let mut answers: HashMap<u64, (usize, usize, usize)> = HashMap::new();
+        let (mut hits, mut antibodies) = (0u64, 0usize);
+        let mut by_antibodies = vec![0u64; 6];
+        for (i, (q, key)) in queries.iter().enumerate() {
+            let t = analyze(q);
+            let v = emb.embed(&t.text);
+            let hit = {
+                let im = &*immune;
+                let blocker = |m: &EntryMeta| {
+                    im.blocks("t", &t.text, &m.template)
+                        .map(|c| format!("LEARNED_{c}"))
+                };
+                engine
+                    .lookup_guarded(&[1], &t.slots.key(), &v, 1, &blocker)
+                    .hit
+            };
+            match hit {
+                Some((id, _)) => {
+                    hits += 1;
+                    if answers.get(&id) != Some(key) {
+                        by_antibodies[antibodies.min(5)] += 1;
+                        if learn {
+                            if let Some(meta) = engine.remove(id) {
+                                if immune.learn("t", &t.text, &meta.template, 1).is_some() {
+                                    antibodies += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+                None => {
+                    let id = i as u64 + 1;
+                    let meta = EntryMeta {
+                        id,
+                        tenant: "t".into(),
+                        namespace: 1,
+                        template: t.text.clone(),
+                        slots: t.slots.key(),
+                        created: 0,
+                        expires: u64::MAX,
+                        shared: false,
+                    };
+                    engine.insert(meta, &v);
+                    answers.insert(id, *key);
+                }
+            }
+        }
+        (hits, by_antibodies, antibodies)
+    };
+    let keys = || PromotionTable::new([7; 32], 3);
+    let (_, without, _) = serve(&tiers, &mut Immune::new(keys()), false);
+    let mut immune = Immune::new(keys());
+    let (_, with, antibodies) = serve(&tiers, &mut immune, true);
+    // Unrelated traffic from the main corpus, with and without the learned classes.
+    let mut rng = Rng::new(0x3333);
+    let pool: Vec<Prompt> = (0..400).map(|_| Prompt::random(&mut rng)).collect();
+    let unrelated: Vec<Prompt> = (0..n).map(|_| pool[rng.below(pool.len())]).collect();
+    let rate = |im: &Immune| {
+        let mut engine = Engine::new(emb.dim(), fixed(TAU_FLOOR), 8);
+        let mut hits = 0u64;
+        for (i, p) in unrelated.iter().enumerate() {
+            let t = analyze(&p.text());
+            let v = emb.embed(&t.text);
+            let blocker = |m: &EntryMeta| {
+                im.blocks("t", &t.text, &m.template)
+                    .map(|c| format!("LEARNED_{c}"))
+            };
+            if engine
+                .lookup_guarded(&[1], &t.slots.key(), &v, 1, &blocker)
+                .hit
+                .is_some()
+            {
+                hits += 1;
+            } else {
+                let meta = EntryMeta {
+                    id: i as u64 + 1,
+                    tenant: "t".into(),
+                    namespace: 1,
+                    template: t.text.clone(),
+                    slots: t.slots.key(),
+                    created: 0,
+                    expires: u64::MAX,
+                    shared: false,
+                };
+                engine.insert(meta, &v);
+            }
+        }
+        hits as f64 / unrelated.len() as f64
+    };
+    let before = rate(&Immune::new(keys()));
+    let after = rate(&immune);
+    json!({
+        "what": "a hidden product-tier distinction (basic, pro, max, ultra) under a fixed 0.80 threshold",
+        "queries": n,
+        "false_hits_without_immunity": without.iter().sum::<u64>(),
+        "false_hits_by_antibodies_formed": with,
+        "antibodies": antibodies,
+        "learned_classes": immune.len(),
+        "unrelated_hit_rate_before": r4(before),
+        "unrelated_hit_rate_after": r4(after),
     })
 }
 
