@@ -4,6 +4,7 @@ pub mod budget;
 pub mod cli;
 pub mod config;
 pub mod embedder;
+pub mod immune_hook;
 pub mod metrics;
 pub mod request;
 pub mod server;

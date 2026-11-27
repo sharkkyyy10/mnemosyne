@@ -21,6 +21,7 @@ use mnemosyne_core::embed::{Embedder, HashEmbedder};
 use mnemosyne_core::injection;
 use mnemosyne_core::injection::InjectionAction;
 use mnemosyne_core::pii::Masked;
+use mnemosyne_core::rng::Rng;
 use mnemosyne_core::template::{analyze, Scope, TemperatureBucket, Template};
 use mnemosyne_core::ttl::TtlRules;
 use serde_json::{json, Value};
@@ -74,6 +75,10 @@ pub struct AppState {
     pub metrics: Metrics,
     /// TTL rules.
     pub ttl: TtlRules,
+    /// Seeded shadow sampler.
+    pub shadow_rng: Mutex<Rng>,
+    /// Labels since the last recalibration.
+    pub labels_since: AtomicU64,
     tenants_by_key: HashMap<[u8; 32], String>,
     embed_cache: Mutex<LruCache<String, Vec<f32>>>,
     idf_pending: AtomicU64,
@@ -177,6 +182,10 @@ impl AppState {
             tenants_by_key,
             embed_cache: Mutex::new(LruCache::new(cap)),
             idf_pending: AtomicU64::new(0),
+            shadow_rng: Mutex::new(Rng::new(
+                config.cache.shadow_seed.unwrap_or_else(random_u64),
+            )),
+            labels_since: AtomicU64::new(0),
             config,
             secrets,
         }))
@@ -290,7 +299,8 @@ impl AppState {
         spent >= budget_micro_eur(limit)
     }
 
-    fn charge(&self, tenant: &str, cost: u64) {
+    /// Record spend for a tenant.
+    pub fn charge(&self, tenant: &str, cost: u64) {
         add(&self.metrics.spent_micro_eur, cost);
         if cost > 0 {
             if let Err(e) = lock!(self.store).add_spend(tenant, &month_key(now_secs()), cost) {
@@ -522,20 +532,25 @@ async fn serve_hit(
         let _ = store.record_hit(&owner, id);
         p
     };
+    let cached: Value = serde_json::from_slice(&payload).ok()?;
     let v = hit_body(&payload, &prepared.masked)?;
     inc(&st.metrics.hits);
+    crate::shadow::maybe_verify_hit(st, prepared, keyed, id, sim, &cached);
     let saved = cost_micro_eur(v.get("usage"), st.config.price(&prepared.model));
     add(&st.metrics.saved_micro_eur, saved);
-    let mut r = (
-        StatusCode::OK,
-        [("content-type", "application/json")],
-        v.to_string(),
-    )
-        .into_response();
+    let mut r = if prepared.stream {
+        crate::sse::hit_response(&v)
+    } else {
+        (
+            StatusCode::OK,
+            [("content-type", "application/json")],
+            v.to_string(),
+        )
+            .into_response()
+    };
     header(&mut r, "x-mnemosyne", "hit");
     header(&mut r, "x-mnemosyne-similarity", &format!("{sim:.3}"));
     header(&mut r, "x-mnemosyne-entry", &format!("{id:016x}"));
-    let _ = keyed;
     st.metrics
         .hit_latency
         .push(started.elapsed().as_secs_f64() * 1000.0);
