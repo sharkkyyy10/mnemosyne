@@ -60,14 +60,11 @@ impl Accumulator {
     pub fn push(&mut self, bytes: &[u8]) -> Vec<Event> {
         self.buf.extend_from_slice(bytes);
         let mut events = Vec::new();
-        loop {
-            let text = String::from_utf8_lossy(&self.buf).to_string();
-            let Some((pos, sep)) = find_boundary(&text) else {
-                break;
-            };
-            let raw = text[..pos].to_string();
-            let consumed = text[..pos + sep].len();
-            self.buf.drain(..consumed.min(self.buf.len()));
+        // Boundaries are found in bytes; only a complete event is decoded, so a character
+        // split across chunks or a stray invalid byte never shifts the buffer.
+        while let Some((pos, sep)) = find_boundary(&self.buf) {
+            let raw = String::from_utf8_lossy(&self.buf[..pos]).into_owned();
+            self.buf.drain(..pos + sep);
             events.push(self.event(&raw));
         }
         events
@@ -139,9 +136,10 @@ impl Accumulator {
     }
 }
 
-fn find_boundary(text: &str) -> Option<(usize, usize)> {
-    let a = text.find("\n\n").map(|p| (p, 2));
-    let b = text.find("\r\n\r\n").map(|p| (p, 4));
+fn find_boundary(buf: &[u8]) -> Option<(usize, usize)> {
+    let find = |needle: &[u8]| buf.windows(needle.len()).position(|w| w == needle);
+    let a = find(b"\n\n").map(|p| (p, 2));
+    let b = find(b"\r\n\r\n").map(|p| (p, 4));
     match (a, b) {
         (Some(x), Some(y)) => Some(if x.0 <= y.0 { x } else { y }),
         (x, y) => x.or(y),
@@ -293,6 +291,27 @@ mod tests {
         let c = a.completion("x").unwrap();
         assert_eq!(c["choices"][0]["message"]["content"], "Hello");
         assert_eq!(c["model"], "m");
+    }
+
+    #[test]
+    fn split_characters_and_invalid_bytes_do_not_shift_events() {
+        let first = "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"café ☕\"}}]}\n\n";
+        let bytes = first.as_bytes();
+        let mut a = Accumulator::default();
+        // Feed one byte at a time, so every multibyte character is split.
+        for b in bytes {
+            a.push(std::slice::from_ref(b));
+        }
+        let mut bad = b"data: \xff not json\n\n".to_vec();
+        bad.extend_from_slice(b"data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"!\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+        let events = a.push(&bad);
+        assert_eq!(events.len(), 3);
+        assert!(
+            matches!(events[0], Event::Other(_)),
+            "invalid JSON passes through"
+        );
+        assert_eq!(a.content, "café ☕!");
+        assert!(a.completion("m").is_some());
     }
 
     #[test]
