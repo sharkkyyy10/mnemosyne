@@ -1,0 +1,4 @@
+index: 100000 x 512 dims, top-8, one core
+  exact two-pass: p50 3.65 ms, p99 4.30 ms (10 results verified against brute force)
+  brute-force f32: 13.13 ms per query
+  target < 5 ms: PASS

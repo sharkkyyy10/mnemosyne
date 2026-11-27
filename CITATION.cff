@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "If you use Mnemosyne, please cite it as below."
+title: "Mnemosyne: a semantic cache and firewall for chat-completion APIs with a measured, bounded false-hit rate"
+type: software
+authors:
+  - alias: sharkkyyy10
+repository-code: "https://github.com/sharkkyyy10/mnemosyne"
+url: "https://mnemosyne.shantpaulchanditala.workers.dev"
+license: MIT
+version: 0.1.0
+date-released: 2026-11-27
+keywords:
+  - semantic cache
+  - conformal prediction
+  - LLM gateway
+  - privacy
