@@ -1,0 +1,27 @@
+[workspace]
+resolver = "2"
+members = ["crates/mnemosyne-core", "crates/mnemosyne-proxy", "crates/mnemosyne-wasm"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/sharkkyyy10/mnemosyne"
+authors = ["sharkkyyy10"]
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+codegen-units = 4

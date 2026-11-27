@@ -1,0 +1,18 @@
+[package]
+name = "mnemosyne-proxy"
+description = "Mnemosyne: a semantic cache and firewall in front of chat-completion APIs."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "mnemosyne"
+path = "src/main.rs"
+
+[dependencies]
+mnemosyne-core = { path = "../mnemosyne-core" }
+
+[lints]
+workspace = true

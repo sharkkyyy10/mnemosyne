@@ -1,0 +1,13 @@
+[package]
+name = "mnemosyne-core"
+description = "Pure cache logic for Mnemosyne: slots, templates, embeddings, index and conformal thresholds."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

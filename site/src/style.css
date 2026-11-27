@@ -1,0 +1,62 @@
+:root {
+  --ink: #0b1020;
+  --ink-2: #131a33;
+  --gold: #e8c36a;
+  --violet: #8b7cf6;
+  --text: #e9ecf5;
+  --muted: #a9b1c9;
+  --s1: 8px;
+  --s2: 16px;
+  --s3: 24px;
+  --s4: 32px;
+  --s6: 48px;
+  --s8: 64px;
+  --t0: 1rem;
+  --t1: 1.25rem;
+  --t2: 1.5625rem;
+  --t3: 1.953rem;
+  --t4: 2.441rem;
+  --t5: 3.052rem;
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+}
+html {
+  background: var(--ink);
+  color: var(--text);
+}
+body {
+  margin: 0;
+  font:
+    400 var(--t0) / 1.6 "Inter",
+    system-ui,
+    sans-serif;
+}
+h1,
+h2,
+h3 {
+  font-family: "Fraunces", Georgia, serif;
+  font-weight: 600;
+  line-height: 1.15;
+}
+h1 {
+  font-size: clamp(var(--t3), 6vw, var(--t5));
+  margin: 0 0 var(--s3);
+}
+main {
+  max-width: 72ch;
+  margin: 0 auto;
+  padding: var(--s8) var(--s3);
+}
+p {
+  max-width: 72ch;
+  color: var(--muted);
+}
+a {
+  color: var(--gold);
+}
+:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 3px;
+}
