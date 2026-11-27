@@ -10,7 +10,7 @@ repository = "https://github.com/sharkkyyy10/mnemosyne"
 authors = ["sharkkyyy10"]
 
 [workspace.lints.rust]
-unsafe_code = "forbid"
+unsafe_code = "deny"
 
 [workspace.lints.clippy]
 unwrap_used = "deny"
@@ -25,3 +25,6 @@ opt-level = 3
 [profile.release]
 lto = "thin"
 codegen-units = 4
+
+[profile.dev.package.mnemosyne-core]
+opt-level = 3
